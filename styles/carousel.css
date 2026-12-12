@@ -55,7 +55,10 @@
 
 #swade-combat-carousel:is(:hover, :focus-within) .scc-encounter-action { opacity: .8; }
 #swade-combat-carousel .scc-encounter-action:is(:hover, :focus-visible) { opacity: 1; }
-#swade-combat-carousel .scc-encounter-action:active { transform: translateY(2px) scale(.87); }
+#swade-combat-carousel .scc-encounter-action:active {
+  outline: none;
+  transform: translateY(1px) scale(.96);
+}
 .scc-center:has(.scc-encounter-action) { min-width: 74px; }
 #swade-combat-carousel .scc-center:has(.scc-encounter-action) .scc-group:first-child .scc-group-tab {
   left: var(--scc-encounter-space, 22px);
@@ -181,6 +184,7 @@
 .scc-art {
   position: absolute;
   inset: 0;
+  container-type: size;
   overflow: hidden;
   clip-path: inset(0 round var(--scc-radius));
   isolation: isolate;
@@ -237,6 +241,16 @@
   object-position: center;
   pointer-events: none;
   border: 0;
+}
+
+.scc-image.scc-cropped {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(var(--scc-crop-width), var(--scc-crop-height));
+  height: auto;
+  max-height: none;
+  transform: translate(var(--scc-crop-x), var(--scc-crop-y));
 }
 
 .scc-image { filter: saturate(.85); }
@@ -477,6 +491,7 @@
 .scc-ghost-layer {
   position: absolute;
   inset: 0;
+  container-type: size;
   z-index: calc(4 - var(--depth));
   translate: calc(var(--depth) * 2px) calc(var(--depth) * 8px);
   overflow: hidden;

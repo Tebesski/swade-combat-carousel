@@ -1,5 +1,6 @@
 import {assignCard, canAssign, canReorder, cardFace, cardForOrder, combatantUnits, drawOrRedraw, ensureInitiativeLeader, initiativeOwner, localize, MODULE_ID, pickCard, swapCardsForOrder} from "./initiative.mjs";
 import {ripple} from "./ripple.mjs";
+import {fitPortrait} from "./portrait-fit.mjs";
 
 const FALLBACK = "icons/svg/mystery-man.svg";
 const HOLD_ICON = "systems/swade/assets/icons/status/status_holding.svg";
@@ -237,6 +238,11 @@ class CombatCarousel {
       this.scroll.scrollLeft += event.deltaY * (event.deltaMode ? 18 : 1);
       event.preventDefault();
     }, {passive: false});
+    this.root.addEventListener("load", event => {
+      if (event.target.matches?.(".scc-image") && event.target.getAttribute("src") !== FALLBACK) {
+        void fitPortrait(event.target);
+      }
+    }, true);
     this.root.addEventListener("error", event => {
       if (event.target.matches?.(".scc-image") && event.target.getAttribute("src") !== FALLBACK) {
         event.target.src = FALLBACK;
