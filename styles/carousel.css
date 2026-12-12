@@ -58,9 +58,10 @@
 #swade-combat-carousel .scc-encounter-action:active { transform: translateY(2px) scale(.87); }
 .scc-center:has(.scc-encounter-action) { min-width: 74px; }
 #swade-combat-carousel .scc-center:has(.scc-encounter-action) .scc-group:first-child .scc-group-tab {
-  left: 44px;
-  width: calc(100% - 44px);
+  left: var(--scc-encounter-space, 22px);
+  width: calc(100% - var(--scc-encounter-space, 22px));
 }
+.scc-center:has([data-scc-action="startCombat"]) { --scc-encounter-space: 66px; }
 .scc-encounter:empty { display: none; }
 
 .scc-scroll {

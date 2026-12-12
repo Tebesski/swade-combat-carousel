@@ -80,8 +80,9 @@ function nav(direction, {turn = true, round = true} = {}) {
 function encounterControls(combat) {
   if (!game.user.isGM) return "";
   const control = (action, label, glyph) => button(action, localize(label), icon(glyph), "scc-encounter-action");
-  return combat.started ? control("endCombat", "EndCombat", "flag-checkered")
-    : control("startCombat", "StartCombat", "swords") + control("startSurpriseCombat", "StartSurprise", "eye-slash");
+  const end = control("endCombat", "EndCombat", "flag-checkered");
+  if (combat.started) return end;
+  return end + control("startCombat", "StartCombat", "swords") + control("startSurpriseCombat", "StartSurprise", "eye-slash");
 }
 
 function currentCombat() {
