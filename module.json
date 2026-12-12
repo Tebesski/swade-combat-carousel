@@ -1,0 +1,26 @@
+{
+   "id": "swade-combat-carousel",
+   "title": "SWADE Combat Carousel",
+   "description": "An elegant combat carousel for SWADE.",
+   "version": "#{VERSION}#",
+   "compatibility": {
+      "minimum": "14",
+      "verified": "14.371",
+      "maximum": "14"
+   },
+   "relationships": {
+      "systems": [
+         {
+            "id": "swade",
+            "type": "system",
+            "compatibility": { "minimum": "6.0.4" }
+         }
+      ]
+   },
+   "esmodules": ["scripts/carousel.mjs"],
+   "styles": ["styles/carousel.css"],
+   "languages": [{ "lang": "en", "name": "English", "path": "lang/en.json" }],
+   "url": "#{URL}#",
+   "manifest": "#{MANIFEST}#",
+   "download": "#{DOWNLOAD}#"
+}
