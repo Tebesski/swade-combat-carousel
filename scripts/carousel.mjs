@@ -1,6 +1,7 @@
 import {assignCard, canAssign, canReorder, cardFace, cardForOrder, combatantUnits, drawOrRedraw, ensureInitiativeLeader, initiativeOwner, localize, MODULE_ID, pickCard, swapCardsForOrder} from "./initiative.mjs";
 import {ripple} from "./ripple.mjs";
 import {fitPortrait} from "./portrait-fit.mjs";
+import {fitControls} from "./control-fit.mjs";
 
 const FALLBACK = "icons/svg/mystery-man.svg";
 const HOLD_ICON = "systems/swade/assets/icons/status/status_holding.svg";
@@ -36,8 +37,16 @@ function renderPortrait(combatant, currentId) {
   const actorCard = initiativeOwner(combatant);
   const visibleCard = actorCard?.visible ? actorCard : null;
   const face = cardFace(visibleCard);
-  const defeatedStatus = CONFIG.statusEffects.find(status => status.id === CONFIG.specialStatusEffects.DEFEATED);
   const overlay = (path, label, kind) => `<img class="scc-status ${kind}" src="${escape(path)}" alt="${escape(label)}">`;
+  const incapacitatedId = CONFIG.specialStatusEffects.INCAPACITATED;
+  const incapacitated = combatant.actor?.statuses.has(incapacitatedId);
+  const defeatedStatus = CONFIG.statusEffects[CONFIG.specialStatusEffects.DEFEATED];
+  const redOverlay = defeated
+    ? overlay(defeatedStatus?.img ?? "icons/svg/skull.svg", localize("Defeated"), "scc-defeated")
+    : incapacitated
+      ? overlay(CONFIG.statusEffects[incapacitatedId]?.img ?? "icons/svg/stoned.svg",
+        game.i18n.localize("SWADE.Incap"), "scc-incapacitated")
+      : "";
   const action = (id, label, glyph) => button(id, localize(label), icon(glyph), "scc-tool");
   const tools = [];
   if (combatant.token?.object) tools.push(action("ping", "PingPan", "location-crosshairs"));
@@ -56,13 +65,13 @@ function renderPortrait(combatant, currentId) {
     <div class="scc-art">
       <img class="scc-image" src="${escape(portraitPath(combatant))}" alt="" draggable="false">
       ${held ? overlay(HOLD_ICON, localize("Hold"), "scc-held") : ""}
-      ${defeated ? overlay(defeatedStatus?.img ?? "icons/svg/skull.svg", localize("Defeated"), "scc-defeated") : ""}
+      ${redOverlay}
     </div>
     <button type="button" class="scc-face" data-scc-action="portrait" aria-label="${escape(localize("Portrait", {name}))}"
       ${current ? 'aria-current="step"' : ""}></button>
     ${interactiveCard ? button("card", cardLabel, faceMarkup, "scc-card", false)
       : `<span class="scc-card" aria-label="${escape(cardLabel)}">${faceMarkup}</span>`}
-    <span class="scc-name">${escape(name)}</span>
+    <span class="scc-name"${current ? ' data-tooltip-direction="DOWN"' : ""}>${escape(name)}</span>
     ${tools.length ? `<div class="scc-tools">${tools.join("")}</div>` : ""}
   </div>`;
 }
@@ -90,6 +99,45 @@ function currentCombat() {
   if (!canvas.ready) return null;
   const combat = game.combat;
   return combat && (!combat.scene || combat.scene === canvas.scene) ? combat : null;
+}
+
+async function previousRoundSkippingDefeated(combat) {
+  const hook = Hooks.on("combatRound", (encounter, change, options) => {
+    if (encounter !== combat || options.direction !== -1 || !combat.turns[change.turn]?.isDefeated) return;
+    const turn = combat.turns.findLastIndex((candidate, index) => index < change.turn && !candidate.isDefeated);
+    change.turn = turn < 0 ? null : turn;
+    options.worldTime.delta = combat.getTimeDelta(combat.round, combat.turn, change.round, change.turn);
+  });
+  try {
+    return await combat.previousRound();
+  } finally {
+    Hooks.off("combatRound", hook);
+  }
+}
+
+async function navigateCombat(combat, action) {
+  if (!combat.settings.skipDefeated) return combat[action]();
+  if (action === "previousRound") return previousRoundSkippingDefeated(combat);
+  if (action !== "previousTurn") {
+    if (combat.turns.length && combat.turns.every(turn => turn.isDefeated)) {
+      return ui.notifications.warn("COMBAT.NoneRemaining", {localize: true});
+    }
+    return combat[action]();
+  }
+  if (!combat.round) return combat.previousTurn();
+
+  // SWADE skips defeated combatants going forward, but Foundry rewinds one slot at a time.
+  const previous = (combat.turn ?? combat.turns.length) - 1;
+  if (previous < 0) return previousRoundSkippingDefeated(combat);
+  if (!combat.turns[previous]?.isDefeated) return combat.previousTurn();
+  const turn = combat.turns.findLastIndex((candidate, index) => index < previous && !candidate.isDefeated);
+  if (turn < 0) return previousRoundSkippingDefeated(combat);
+
+  const change = {round: combat.round, turn};
+  const options = {direction: -1, worldTime: {delta: combat.getTimeDelta(combat.round, combat.turn, combat.round, turn)}};
+  Hooks.callAll("combatTurn", combat, change, options);
+  await combat.update(change, options);
+  await combat.expandGroupIfNeeded();
 }
 
 function report(error) {
@@ -217,6 +265,8 @@ async function joinGroup(source, target) {
 
 class CombatCarousel {
   constructor(parent) {
+    const host = document.createElement("div");
+    host.className = "scc-host";
     this.root = document.createElement("nav");
     this.entrances = new WeakMap();
     this.root.id = MODULE_ID;
@@ -224,12 +274,22 @@ class CombatCarousel {
     this.root.setAttribute("aria-label", localize("Title"));
     this.root.innerHTML = `<div class="scc-side"></div><div class="scc-center"><div class="scc-encounter"></div>
       <div class="scc-scroll"><div class="scc-track"></div></div></div>
-      <div class="scc-side"></div>`;
+      <div class="scc-side"></div>
+        <svg class="scc-status-filters" width="0" height="0" aria-hidden="true"><defs><filter id="scc-status-red">
+          <feFlood flood-color="#ff5259"/><feComposite in2="SourceAlpha" operator="in"/>
+        </filter></defs></svg>`;
     this.scroll = this.root.querySelector(".scc-scroll");
     this.track = this.root.querySelector(".scc-track");
     this.encounter = this.root.querySelector(".scc-encounter");
     [this.previous, this.next] = this.root.querySelectorAll(".scc-side");
     this.root.addEventListener("pointerdown", event => this.onPointerDown(event));
+    this.root.addEventListener("pointerover", event => {
+      const badge = event.target;
+      if (!badge.matches(".is-current > .scc-name")) return;
+      // Foundry reads the tooltip text on pointerenter, which follows pointerover.
+      if (badge.scrollWidth > badge.clientWidth) badge.dataset.tooltipText = badge.textContent;
+      else delete badge.dataset.tooltipText;
+    });
     this.root.addEventListener("pointermove", event => this.moveLight(event));
     this.root.addEventListener("click", event => this.onClick(event));
     this.root.addEventListener("contextmenu", event => this.onContextMenu(event));
@@ -248,7 +308,8 @@ class CombatCarousel {
         event.target.src = FALLBACK;
       }
     }, true);
-    parent.append(this.root);
+    host.append(this.root);
+    parent.append(host);
   }
 
   schedule() {
@@ -259,6 +320,34 @@ class CombatCarousel {
     });
   }
 
+  syncTokenSelection() {
+    for (const portrait of this.track.querySelectorAll(".scc-portrait")) {
+      const token = this.combatantAt(portrait)?.token?.object;
+      portrait.classList.toggle("is-selected", !!token?.controlled && !portrait.classList.contains("is-current"));
+    }
+  }
+
+  watchControls(enabled) {
+    if (enabled && !this.overlapTimer) {
+      this.overlapTimer = window.setInterval(() => this.fitControls(), 220);
+    } else if (!enabled && this.overlapTimer) {
+      window.clearInterval(this.overlapTimer);
+      this.overlapTimer = null;
+      this.root.style.removeProperty("--scc-inset-right");
+    }
+  }
+
+  fitControls(keepCurrent = true) {
+    if (document.hidden || this.drag || this.dropping) return;
+    const active = keepCurrent ? this.track.querySelector(".is-current") : null;
+    const rect = active?.getBoundingClientRect();
+    const viewport = this.scroll.getBoundingClientRect();
+    const wasVisible = rect && rect.right > viewport.left && rect.left < viewport.right;
+    if (fitControls(this.root, this.scroll) && wasVisible) {
+      active.scrollIntoView({behavior: "instant", block: "nearest", inline: "nearest"});
+    }
+  }
+
   render() {
     if (this.drag || this.dropping) return;
     const combat = game.settings.get(MODULE_ID, "show") ? currentCombat() : null;
@@ -267,6 +356,7 @@ class CombatCarousel {
     this.root.inert = !visible;
     this.root.classList.toggle("is-visible", visible);
     if (!visible) {
+      this.watchControls(false);
       this.combat = null;
       this.signature = null;
       this.releaseMotion = null;
@@ -302,9 +392,12 @@ class CombatCarousel {
     this.started = combat.started;
     this.activeId = currentId;
     this.updateMarkup(this.track, markup);
+    this.syncTokenSelection();
     this.updateMarkup(this.previous, previous);
     this.updateMarkup(this.next, next);
     this.updateMarkup(this.encounter, controls);
+    this.watchControls(!!next);
+    if (next) this.fitControls(!followTurn);
     if (followTurn) this.track.querySelector(".is-current")?.scrollIntoView({
       behavior: positions && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant",
       block: "nearest", inline: "nearest"
@@ -406,7 +499,7 @@ class CombatCarousel {
     const combatant = this.combatantAt(control);
     if (control.classList.contains("scc-arrow")) {
       ripple(control, event);
-      return void this.run(() => this.combat[action](), {exclusive: true});
+      return void this.run(() => navigateCombat(this.combat, action), {exclusive: true});
     }
     if (control.closest(".scc-encounter")) {
       if (game.user.isGM) void this.run(() => this.combat[action](), {exclusive: true});
@@ -759,6 +852,7 @@ Hooks.once("ready", () => {
   }
   for (const hook of ["canvasReady", "canvasTearDown", "combatTurnChange", "renderCombatTracker",
     "swadeCarouselRefresh"]) Hooks.on(hook, refresh);
+  Hooks.on("controlToken", () => view.syncTokenSelection());
   Hooks.on("updateSetting", setting => {
     if (setting.key === "core.combatTrackerConfig") refresh();
   });
