@@ -224,7 +224,7 @@
    isolation: isolate;
    pointer-events: auto;
    transform-origin: center;
-   scale: 1;
+   scale: calc(var(--scc-portrait-scale, 1) * var(--scc-hidden-scale, 1));
    transition:
       scale 0.26s cubic-bezier(0.2, 0.75, 0.25, 1),
       filter 0.22s ease,
@@ -236,7 +236,7 @@
 }
 
 .scc-portrait.is-current {
-   scale: 1.065;
+   --scc-portrait-scale: 1.065;
    z-index: 1;
    border-radius: var(--scc-radius) var(--scc-radius) 0 0;
    box-shadow:
@@ -244,9 +244,13 @@
       0 2px 8px #260713cc;
 }
 
+.scc-portrait.is-hidden {
+   --scc-hidden-scale: 0.95;
+}
+
 #swade-combat-carousel:not(.scc-dragging)
    .scc-portrait:is(:hover, :has(:focus-visible)) {
-   scale: 1.1;
+   --scc-portrait-scale: 1.1;
 }
 
 .scc-art {
@@ -373,6 +377,9 @@
 .is-defeated .scc-image {
    filter: grayscale(0.78) brightness(0.73);
 }
+.is-hidden .scc-image {
+   opacity: 0.48;
+}
 
 .scc-status {
    position: absolute;
@@ -401,6 +408,20 @@
 .scc-held + .scc-status {
    width: 48%;
    inset: 62% auto auto 63%;
+}
+
+.scc-status.scc-hidden {
+   width: 52%;
+   opacity: 0.78;
+}
+
+.scc-hidden:has(+ .scc-status) {
+   width: 33%;
+   inset-block-start: 24%;
+}
+
+.scc-hidden ~ .scc-status {
+   margin-top: 12%;
 }
 
 #swade-combat-carousel .scc-face {
@@ -443,6 +464,28 @@
 #swade-combat-carousel .scc-card:is(:hover, :focus-visible),
 #swade-combat-carousel .is-current .scc-card {
    opacity: 1;
+}
+
+#swade-combat-carousel .scc-visibility {
+   position: absolute;
+   z-index: 4;
+   top: 4px;
+   right: 4px;
+   display: grid;
+   place-items: center;
+   width: 18px;
+   height: 18px;
+   color: var(--scc-text);
+   font-size: 11px;
+   text-shadow: 0 1px 2px #100d25, 0 0 3px #100d25;
+   opacity: 0;
+   pointer-events: none;
+}
+
+#swade-combat-carousel:not(.scc-dragging) .scc-portrait:hover .scc-visibility,
+#swade-combat-carousel .scc-visibility:focus-visible {
+   opacity: 1;
+   pointer-events: auto;
 }
 
 .scc-name {

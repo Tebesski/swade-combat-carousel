@@ -33,11 +33,14 @@ function renderPortrait(combatant, currentId) {
   const current = combatant.id === currentId;
   const name = combatant.name;
   const held = !!combatant.roundHeld;
+  const hidden = combatant.hidden;
   const defeated = combatant.isDefeated;
   const actorCard = initiativeOwner(combatant);
   const visibleCard = actorCard?.visible ? actorCard : null;
   const face = cardFace(visibleCard);
   const overlay = (path, label, kind) => `<img class="scc-status ${kind}" src="${escape(path)}" alt="${escape(label)}">`;
+  const visibilityButton = gm ? button("toggleHidden", game.i18n.localize(hidden ? "COMBATANT.Show" : "COMBATANT.Hide"),
+    icon(hidden ? "eye-slash" : "eye"), "scc-visibility") : "";
   const incapacitatedId = CONFIG.specialStatusEffects.INCAPACITATED;
   const incapacitated = combatant.actor?.statuses.has(incapacitatedId);
   const defeatedStatus = CONFIG.statusEffects[CONFIG.specialStatusEffects.DEFEATED];
@@ -60,10 +63,11 @@ function renderPortrait(combatant, currentId) {
   const interactiveCard = visibleCard && (gm || visibleCard.isOwner);
   const cardLabel = localize("Card", {name, card: face === "–" ? localize("NoCard") : face});
   const faceMarkup = escape(face).replace(/\s*([♣♦♥♠][\uFE0E\uFE0F]?)$/u, '<span class="scc-suit">$1</span>');
-  return `<div class="scc-portrait${current ? " is-current" : ""}${defeated ? " is-defeated" : ""}"
+  return `<div class="scc-portrait${current ? " is-current" : ""}${defeated ? " is-defeated" : ""}${hidden ? " is-hidden" : ""}"
     data-scc-combatant="${escape(combatant.id)}">
     <div class="scc-art">
       <img class="scc-image" src="${escape(portraitPath(combatant))}" alt="" draggable="false">
+      ${hidden ? overlay("icons/svg/blind.svg", game.i18n.localize("COMBATANT.FIELDS.hidden.label"), "scc-hidden") : ""}
       ${held ? overlay(HOLD_ICON, localize("Hold"), "scc-held") : ""}
       ${redOverlay}
     </div>
@@ -71,6 +75,7 @@ function renderPortrait(combatant, currentId) {
       ${current ? 'aria-current="step"' : ""}></button>
     ${interactiveCard ? button("card", cardLabel, faceMarkup, "scc-card", false)
       : `<span class="scc-card" aria-label="${escape(cardLabel)}">${faceMarkup}</span>`}
+    ${visibilityButton}
     <span class="scc-name"${current ? ' data-tooltip-direction="DOWN"' : ""}>${escape(name)}</span>
     ${tools.length ? `<div class="scc-tools">${tools.join("")}</div>` : ""}
   </div>`;
@@ -351,12 +356,16 @@ class CombatCarousel {
   render() {
     if (this.drag || this.dropping) return;
     const combat = game.settings.get(MODULE_ID, "show") ? currentCombat() : null;
-    const items = combat ? combatantUnits(combat) : new Map();
+    const items = combat && (game.user.isGM || combat.started) ? combatantUnits(combat) : new Map();
     const visible = !!(items.size || (combat && game.user.isGM));
     this.root.inert = !visible;
     this.root.classList.toggle("is-visible", visible);
     if (!visible) {
       this.watchControls(false);
+      if (combat && !game.user.isGM) {
+        this.updateMarkup(this.track, "");
+        this.updateMarkup(this.next, "");
+      }
       this.combat = null;
       this.signature = null;
       this.releaseMotion = null;
@@ -411,6 +420,7 @@ class CombatCarousel {
       return [portrait.dataset.sccCombatant, {
         x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
         scale: parseFloat(getComputedStyle(portrait).scale) || 1,
+        hidden: portrait.classList.contains("is-hidden"),
         entrance: this.entrances.get(portrait)
       }];
     }));
@@ -424,6 +434,13 @@ class CombatCarousel {
     for (const portrait of this.track.querySelectorAll(".scc-portrait")) {
       const id = portrait.dataset.sccCombatant;
       const start = positions?.get(id);
+      const end = ending.get(id);
+      if (start?.hidden !== undefined && start.hidden !== end.hidden) {
+        // Let hover settle on the replacement portrait without a press-like scale transition.
+        portrait.style.transitionProperty = "none";
+        requestAnimationFrame(() => requestAnimationFrame(() => portrait.style.removeProperty("transition-property")));
+        continue;
+      }
       const previousEntrance = start?.entrance;
       if (!start || (previousEntrance && previousEntrance.playState !== "finished")) {
         if (previousEntrance === this.entrances.get(portrait) && previousEntrance) continue;
@@ -441,7 +458,6 @@ class CombatCarousel {
         entering++;
         continue;
       }
-      const end = ending.get(id);
       const dx = (start.x - end.x) / trackScale;
       const dy = (start.y - end.y) / trackScale;
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && start.scale === end.scale) continue;
@@ -522,6 +538,9 @@ class CombatCarousel {
         break;
       case "hold": if (!combatant.roundHeld) void this.run(() => hold(combatant), {exclusive: true}); break;
       case "defeat": void this.run(() => defeat(combatant), {exclusive: true}); break;
+      case "toggleHidden":
+        if (game.user.isGM) void this.run(() => combatant.update({hidden: !combatant.hidden}), {exclusive: true});
+        break;
       case "actNow": void this.run(() => combatant.actNow(), {exclusive: true}); break;
       case "actAfter": void this.run(() => combatant.actAfterCurrentCombatant(), {exclusive: true}); break;
     }
