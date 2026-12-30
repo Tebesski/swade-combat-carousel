@@ -48,15 +48,21 @@ async function portraitCrop(image, source) {
   }
 }
 
-export async function fitPortrait(image) {
+export async function fitPortrait(image, {trim = true, framed = false} = {}) {
   const source = image.currentSrc;
   if (!source || !image.naturalWidth || !image.naturalHeight) return;
-  if (!crops.has(source)) crops.set(source, portraitCrop(image, source));
-  const crop = await crops.get(source);
-  if (!crop || image.currentSrc !== source) return;
+  const aspect = image.naturalWidth / image.naturalHeight;
+  if (trim && !crops.has(source)) crops.set(source, portraitCrop(image, source));
+  const measured = trim ? await crops.get(source) : null;
+  if (image.currentSrc !== source) return;
+  if (!measured && !framed) return aspect;
+  const crop = measured ?? {width: 1, height: aspect, x: -50, y: -50};
+  const cropAspect = crop.height / crop.width;
   image.style.setProperty("--scc-crop-width", `${crop.width * 100}cqw`);
   image.style.setProperty("--scc-crop-height", `${crop.height * 100}cqh`);
   image.style.setProperty("--scc-crop-x", `${crop.x}%`);
   image.style.setProperty("--scc-crop-y", `${crop.y}%`);
+  image.style.setProperty("--scc-crop-aspect", cropAspect);
   image.classList.add("scc-cropped");
+  return cropAspect;
 }

@@ -1,6 +1,7 @@
 import {assignCard, canAssign, canReorder, cardFace, cardForOrder, combatantUnits, drawOrRedraw, ensureInitiativeLeader, initiativeOwner, localize, MODULE_ID, pickCard, swapCardsForOrder} from "./initiative.mjs";
 import {ripple} from "./ripple.mjs";
 import {fitPortrait} from "./portrait-fit.mjs";
+import {adjustPortrait, portraitFrameStyle, readPortraitFrame} from "./portrait-adjust.mjs";
 import {fitControls} from "./control-fit.mjs";
 
 const FALLBACK = "icons/svg/mystery-man.svg";
@@ -63,10 +64,12 @@ function renderPortrait(combatant, currentId) {
   const interactiveCard = visibleCard && (gm || visibleCard.isOwner);
   const cardLabel = localize("Card", {name, card: face === "–" ? localize("NoCard") : face});
   const faceMarkup = escape(face).replace(/\s*([♣♦♥♠][\uFE0E\uFE0F]?)$/u, '<span class="scc-suit">$1</span>');
+  const source = portraitPath(combatant);
+  const frame = readPortraitFrame(portraitDocument(combatant), source);
   return `<div class="scc-portrait${current ? " is-current" : ""}${defeated ? " is-defeated" : ""}${hidden ? " is-hidden" : ""}"
     data-scc-combatant="${escape(combatant.id)}">
     <div class="scc-art">
-      <img class="scc-image" src="${escape(portraitPath(combatant))}" alt="" draggable="false">
+      <img class="scc-image" src="${escape(source)}" alt="" draggable="false"${frame ? ` style="${portraitFrameStyle(frame)}"` : ""}>
       ${hidden ? overlay("icons/svg/blind.svg", game.i18n.localize("COMBATANT.FIELDS.hidden.label"), "scc-hidden") : ""}
       ${held ? overlay(HOLD_ICON, localize("Hold"), "scc-held") : ""}
       ${redOverlay}
@@ -203,6 +206,14 @@ function pickPortrait(combatant) {
   }).render({force: true});
 }
 
+async function editPortraitFraming(combatant, target) {
+  const source = portraitPath(combatant);
+  const frame = await adjustPortrait(target, source, {trim: source !== FALLBACK});
+  if (!frame || !target.isOwner) return;
+  if (portraitPath(combatant) !== source) return ui.notifications.warn(localize("PortraitChanged"));
+  return target.setFlag(MODULE_ID, "portraitFrame", frame);
+}
+
 function menuEntry(label, glyph, run) {
   return {label, glyph, run};
 }
@@ -233,6 +244,7 @@ function portraitEntries(combatant) {
   const items = [];
   const target = portraitDocument(combatant);
   if (target?.isOwner) {
+    items.push(menuEntry(localize("AdjustPortrait"), "crop-simple", () => editPortraitFraming(combatant, target)));
     items.push(menuEntry(localize("SetPortrait"), "image", () => pickPortrait(combatant)));
     if (target.getFlag(MODULE_ID, "portrait")) {
       items.push(menuEntry(localize("ResetPortrait"), "rotate-left", () => target.unsetFlag(MODULE_ID, "portrait")));
@@ -304,12 +316,15 @@ class CombatCarousel {
       event.preventDefault();
     }, {passive: false});
     this.root.addEventListener("load", event => {
-      if (event.target.matches?.(".scc-image") && event.target.getAttribute("src") !== FALLBACK) {
-        void fitPortrait(event.target);
-      }
+      const image = event.target;
+      if (!image.matches?.(".scc-image")) return;
+      const trim = image.getAttribute("src") !== FALLBACK;
+      const framed = !!image.style.getPropertyValue("--scc-frame-zoom");
+      if (trim || framed) void fitPortrait(image, {trim, framed});
     }, true);
     this.root.addEventListener("error", event => {
       if (event.target.matches?.(".scc-image") && event.target.getAttribute("src") !== FALLBACK) {
+        event.target.removeAttribute("style");
         event.target.src = FALLBACK;
       }
     }, true);
